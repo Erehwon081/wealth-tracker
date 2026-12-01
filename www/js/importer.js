@@ -227,7 +227,7 @@ export function findDuplicates(rows, score = () => 0, days = 3, acctOf = byKey) 
 //   saved: every saved transaction; incoming: [{ acct, rows }] from the files; score picks which saved copy to take
 //   settings from when the same transaction was saved more than once.
 // Returns { replace: saved rows to remove, rows: incoming rows with settings carried over, carried: how many }.
-export const CARRY = ['cat', 'userCat', 'lumpy', 'partner', 'review'];
+export const CARRY = ['cat', 'userCat', 'lumpy', 'partner', 'split', 'review'];
 export function planReplace(saved, incoming, score = () => 0, days = 3, acctOf = byKey) {
   const all = (incoming || []).flatMap((g) => g.rows);
   const windows = new Map();

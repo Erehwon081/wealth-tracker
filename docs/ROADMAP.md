@@ -13,7 +13,7 @@ Remaining: 23 (it can go in any time), then 24 last, because it describes the sc
 | ~~1~~ | ~~Bank import beyond NAB~~ | Built (NAB is the only built-in profile) |
 | ~~2~~ | ~~Remember which account a QIF file is for~~ | Done |
 | ~~3~~ | ~~Review queue~~ | Done |
-| 4 | Split a transaction | Later |
+| 4 | Split a transaction | 50/50 with the partner done |
 | 5 | Tags across categories | Later |
 | 6 | CSV export of everything | Later |
 | ~~7~~ | ~~Add and remove spending categories~~ | Done |
@@ -59,7 +59,9 @@ Built as a To review card at the top of Spending, with Looks right per transacti
 
 - New imports land as unreviewed; clear each with one tap (accept the category or change it). Needs a `reviewed` flag on transactions, defaulting to reviewed for existing data.
 
-### 4. Split a transaction (later)
+### 4. Split a transaction (50/50 with the partner done, 1 Dec 2026)
+
+Built at the user's request as Split 50/50 on each purchase. Splitting across categories, or by another share, isn't built.
 - Across categories, and part of it as the partner's.
 
 ### 5. Tags across categories (later)

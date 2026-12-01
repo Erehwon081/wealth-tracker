@@ -234,9 +234,13 @@ function summarise(rows) {
     // A purchase marked as the partner's counts with their card, not in your spending.
     else if (sc.has(c) && t.partner) { s.shonnyCard -= v; s.tagged -= v; }
     else if (sc.has(c)) {
+      // A split purchase (t.split: the partner's share, 0.5 for half) counts only your share in your spending; theirs goes
+      // with their card, like a purchase marked as theirs.
+      const theirs = n(t.split) > 0 && n(t.split) < 1 ? r2(v * n(t.split)) : 0, mine = v - theirs;
+      if (theirs) { s.shonnyCard -= theirs; s.tagged -= theirs; }
       // A payment for a bill you save for comes out of the money set aside, so it counts as a one-off unless you say otherwise.
-      const forBill = v < 0 && fund.some((w) => matches(t, w)); if (forBill) s.billFund -= v;
-      s.spend[c] = (s.spend[c] || 0) - v; if (t.lumpy !== undefined ? t.lumpy : forBill || isLumpy(t, lc, sc)) s.lumpy -= v;
+      const forBill = v < 0 && fund.some((w) => matches(t, w)); if (forBill) s.billFund -= mine;
+      s.spend[c] = (s.spend[c] || 0) - mine; if (t.lumpy !== undefined ? t.lumpy : forBill || isLumpy(t, lc, sc)) s.lumpy -= mine;
     }
   }
   for (const k of Object.keys(s.spend)) s.spend[k] = Math.round(s.spend[k] * 100) / 100;
@@ -696,7 +700,7 @@ async function renderSpend() {
     el('div', { class: 'stat' }, el('span', { class: 'l', text: 'Card spending' }), el('span', { class: 'v', text: $0(f.cardSpend) })),
     el('div', { class: 'stat' }, el('span', { class: 'l', text: 'Your everyday' }), el('span', { class: 'v ' + (f.everyday <= c.everydayTarget ? 'pos' : 'neg'), text: $0(f.everyday) })),
     el('div', { class: 'stat' }, el('span', { class: 'l', text: 'One-offs' }), el('span', { class: 'v', text: $0(f.lumpy) })),
-    partnerOn() ? el('div', { class: 'stat' }, el('span', { class: 'l', text: pLabel("Partner's card") }), el('span', { class: 'v', text: $0(n(md.shonnyCard)) }), n(md.shonnyTagged) ? el('span', { class: 'd muted', text: `incl. ${$0(n(md.shonnyTagged))} marked ${pName()}'s` }) : null) : null),
+    partnerOn() ? el('div', { class: 'stat' }, el('span', { class: 'l', text: pLabel("Partner's card") }), el('span', { class: 'v', text: $0(n(md.shonnyCard)) }), n(md.shonnyTagged) ? el('span', { class: 'd muted', text: `incl. ${$0(n(md.shonnyTagged))} marked or split` }) : null) : null),
     el('div', { class: 'alloc cats', role: 'img', 'aria-label': 'Spending by category' }, Object.entries(md.spend || {}).filter(([, v]) => n(v) > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => el('i', { style: `flex:${n(v)} 1 0;--c:${catColor(k)}`, title: `${k} ${$0(n(v))}` }))), // each category's share of the month, filling the bar
     el('p', { class: 'cap muted', text: f.shonnyOnCard ? `${$0(f.shonnyOnCard)} of the card spending is treated as ${pName()}'s share, from transfers beyond the mortgage share and ${pName()}'s card.` : 'Tap a category on any transaction to fix it. Changes update the month straight away.' }));
   const cats = $('#s-cats'); cats.replaceChildren();
@@ -713,7 +717,7 @@ async function renderSpend() {
   const filters = [['spend', 'Spending'], ['flow', 'Bills & transfers'], ...(partnerOn() ? [['shonny', pLabel("Partner's")]] : []), ['all', 'All']];
   const seg = $('#s-filter'); seg.replaceChildren(...filters.map(([k, l]) => el('button', { type: 'button', 'aria-pressed': !S.catFilter && S.filter === k ? 'true' : 'false', text: l, onclick: () => { S.filter = k; S.catFilter = null; renderSpend(); } })));
   const q = S.search.trim().toLowerCase();
-  let show = rows.filter((t) => S.catFilter ? t.cat === S.catFilter : (S.filter === 'all' || (S.filter === 'spend' ? isSpend(t.cat) : S.filter === 'shonny' ? /Partner/.test(t.cat) || t.partner : FLOW_CATS.includes(t.cat) && !/Partner/.test(t.cat))));
+  let show = rows.filter((t) => S.catFilter ? t.cat === S.catFilter : (S.filter === 'all' || (S.filter === 'spend' ? isSpend(t.cat) : S.filter === 'shonny' ? /Partner/.test(t.cat) || t.partner || t.split : FLOW_CATS.includes(t.cat) && !/Partner/.test(t.cat))));
   if (q) show = show.filter((t) => (t.merchant + ' ' + t.desc).toLowerCase().includes(q));
   if (S.sort === 'amount') show = [...show].sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt));
   $('#s-sort').textContent = S.sort === 'amount' ? 'Largest first' : 'Newest first';
@@ -733,13 +737,16 @@ async function renderSpend() {
     const sel = el('select', { 'aria-label': 'Category for ' + t.desc }, pickCats(t.cat).map((k) => el('option', { value: k, selected: k === t.cat }, pLabel(k))));
     sel.addEventListener('change', () => setCategory(t, m, sel.value));
     const lumpyBtn = isSpend(t.cat) ? el('button', { class: 'pill' + (isLumpy(t) ? ' ok' : ''), type: 'button', text: isLumpy(t) ? 'One-off' : 'Mark one-off', onclick: async () => { t.lumpy = !isLumpy(t); await writeDoc('tx/' + m, { rows: S.tx[m], updatedAt: new Date().toISOString() }); await applySummary(m, false); renderSpend(); } }) : null;
-    const partnerBtn = partnerOn() && isSpend(t.cat) && t.amt < 0 ? el('button', { class: 'pill' + (t.partner ? ' on' : ''), type: 'button', 'aria-pressed': t.partner ? 'true' : 'false', text: t.partner ? `${pName()}'s` : `Mark ${pName()}'s`, onclick: async () => { t.partner = !t.partner || undefined; await writeDoc('tx/' + m, { rows: S.tx[m] }); await applySummary(m, false); renderSpend(); } }) : null;
+    // Three ways to share a purchase with the partner: all yours (the default), all theirs, or split in half.
+    const share = async (to) => { t.partner = to === 'theirs' || undefined; t.split = to === 'split' ? 0.5 : undefined; await writeDoc('tx/' + m, { rows: S.tx[m] }); await applySummary(m, false); renderSpend(); };
+    const partnerBtn = partnerOn() && isSpend(t.cat) && t.amt < 0 ? el('button', { class: 'pill' + (t.partner ? ' on' : ''), type: 'button', 'aria-pressed': t.partner ? 'true' : 'false', text: t.partner ? `${pName()}'s` : `Mark ${pName()}'s`, onclick: () => share(t.partner ? null : 'theirs') }) : null;
+    const splitBtn = partnerOn() && isSpend(t.cat) && t.amt < 0 ? el('button', { class: 'pill' + (t.split ? ' on' : ''), type: 'button', 'aria-pressed': t.split ? 'true' : 'false', text: t.split ? `Split: ${$2(-t.amt * (1 - t.split))} yours` : 'Split 50/50', 'aria-label': t.split ? `Split with ${pName()}, tap to undo` : `Split half with ${pName()}`, onclick: () => share(t.split ? null : 'split') }) : null;
     const excluded = FLOW_CATS.includes(t.cat) && ['Transfer', "Partner's card"].includes(t.cat);
     list.append(el('div', { class: 'tx has-ic' + (excluded ? ' excluded' : '') },
       catIcon(t.cat),
       el('span', { class: 'desc', text: t.merchant || t.desc }),
       el('span', { class: 'num ' + (t.amt > 0 ? 'pos' : ''), text: $2(t.amt) }),
-      el('span', { class: 'meta' }, el('span', { text: txWhen(t) }), t.review ? el('span', { class: 'pill', text: 'New' }) : null, sel, lumpyBtn, partnerBtn)));
+      el('span', { class: 'meta' }, el('span', { text: txWhen(t) }), t.review ? el('span', { class: 'pill', text: 'New' }) : null, sel, lumpyBtn, partnerBtn, splitBtn)));
   }
 }
 
@@ -1481,7 +1488,7 @@ function wrongAccountSheet(filed) {
 
 // ---------- duplicates ----------
 // Prefer the copy the user changed: recategorised, tagged, or on a category other than the one an import would give it.
-const keepScore = (t) => (t.userCat ? 4 : 0) + (t.partner || t.lumpy !== undefined ? 2 : 0) + (t.cat !== classify(t, cfg()).cat ? 1 : 0);
+const keepScore = (t) => (t.userCat ? 4 : 0) + (t.partner || t.split || t.lumpy !== undefined ? 2 : 0) + (t.cat !== classify(t, cfg()).cat ? 1 : 0);
 async function loadAllTx() { try { const all = await store.getAll('tx'); for (const [k, rows] of Object.entries(all)) if (!S.tx[k] && Array.isArray(rows)) { fixRows(rows); S.tx[k] = rows; } } catch {} }
 // The files become the record for their accounts and dates: saved transactions there are replaced, keeping your categories and tags.
 async function replaceFiles(files) {
@@ -1524,7 +1531,7 @@ async function duplicatesSheet() {
   sheet('Duplicates', body, async () => {
     const chosen = groups.filter((_, i) => $('#dup-' + i).checked); if (!chosen.length) return;
     const remove = new Set();
-    for (const g of chosen) for (const r of g.remove) { remove.add(r); if (r.partner && !g.keep.partner) g.keep.partner = true; }
+    for (const g of chosen) for (const r of g.remove) { remove.add(r); if (r.partner && !g.keep.partner) g.keep.partner = true; if (r.split && !g.keep.split && !g.keep.partner) g.keep.split = r.split; }
     for (const [m, rows] of Object.entries(S.tx)) {
       if (!rows.some((t) => remove.has(t))) continue;
       S.tx[m] = rows.filter((t) => !remove.has(t));
@@ -2045,7 +2052,7 @@ async function loadState() {
     for (const [m, rows] of Object.entries(S.tx)) {
       if (!S.months[m] || n(S.months[m].sumV) >= 3) continue;
       const loanRows = rows.filter((t) => t.acct && lk.has(t.acct));
-      if (!loanRows.length && !rows.some((t) => t.partner)) continue;
+      if (!loanRows.length && !rows.some((t) => t.partner)) continue; // split purchases are new, so no older month has one
       for (const t of loanRows) if (!t.userCat) t.cat = lk.get(t.acct).type === 'mortgage' ? 'Mortgage' : 'Car loan';
       if (loanRows.length) await writeDoc('tx/' + m, { rows });
       await applySummary(m, false); any = true;

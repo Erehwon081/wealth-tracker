@@ -86,7 +86,7 @@ const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!
   const sumSpend = (d) => Object.values(d.spend || {}).reduce((a, v) => a + v, 0);
   const ch = months1.map((d, i) => [sumSpend(months0[i]) - sumSpend(d), d.shonnyCard - months0[i].shonnyCard]).find(([a]) => Math.abs(a) > 0.001) || [0, 0];
   ok(Math.abs(ch[0] - amt) < 0.01 && Math.abs(ch[1] - amt) < 0.01, `a purchase marked as the partner's leaves your spending and adds to their card (${ch} vs ${amt})`);
-  ok((await p.textContent('#s-summary')).includes("marked Shonny's"), "Spending says how much of the partner's card total was marked");
+  ok((await p.textContent('#s-summary')).includes('marked or split'), "Spending says how much of the partner's card total was marked");
   await p.locator('#s-filter button', { hasText: 'Shonny' }).click(); await p.waitForTimeout(300);
   ok(await p.locator('#s-tx .tx', { hasText: "Shonny's" }).count() === expected + 1, 'tagged purchase shows under the partner filter');
   await p.click('.tab[data-tab=wealth]'); await p.waitForTimeout(300);
@@ -670,7 +670,8 @@ const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!
   const safeTxt = await bp.textContent('#b-safe');
   const nums = await bp.$$eval('#b-safe .list .row .num', (els) => els.map((e) => Number(e.textContent.replace(/[^0-9.]/g, '')) * (e.textContent.includes('−') ? -1 : 1)));
   const safeAmt = await bp.$eval('#b-safeamt', (e) => Number(e.textContent.replace(/[^0-9.]/g, '')) * (e.textContent.includes('−') ? -1 : 1));
-  ok(safeTxt.includes('Safe to spend') && safeTxt.includes('until 30 Nov') && safeTxt.includes('Bills still due') && Math.abs(nums.reduce((a, b) => a + b, 0) - safeAmt) <= nums.length, `safe to spend is pay less fixed costs, set-asides, spending and bills still due (${nums} = ${safeAmt})`);
+  const nowD = new Date(); const endD = new Date(nowD.getFullYear(), nowD.getMonth() + 1, 0); const endTxt = `until ${endD.getDate()} ${endD.toLocaleString('en-AU', { month: 'short' })}`;
+  ok(safeTxt.includes('Safe to spend') && safeTxt.includes(endTxt) && safeTxt.includes('Bills still due') && Math.abs(nums.reduce((a, b) => a + b, 0) - safeAmt) <= nums.length, `safe to spend is pay less fixed costs, set-asides, spending and bills still due (${nums} = ${safeAmt})`);
   await bp.click('.tab[data-tab=home]'); await bp.waitForTimeout(800);
   ok(await bp.isVisible('#h-safe') && (await bp.textContent('#h-safe')).includes('Safe to spend') && /\$[\d,]+/.test(await bp.textContent('#h-safeamt')), 'Home shows safe to spend');
   await bp.click('#h-safe'); await bp.waitForTimeout(500);
@@ -682,10 +683,11 @@ const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!
   await bp.fill('#g-name', 'Holiday'); await bp.fill('#g-target', '3000'); await bp.fill('#g-date', '2027-05'); await bp.selectOption('#g-src', 'manual'); await bp.fill('#g-saved', '600');
   await bp.click('.sheet-bg:last-child .btn.primary'); await bp.waitForTimeout(600);
   const gl = await bp.locator('#w-goal .catrow', { hasText: 'Holiday' }).textContent();
-  ok(gl.includes('$600 of $3,000') && gl.includes('$400 a month to reach it by May 2027'), 'a goal with a date shows the monthly amount needed ' + gl);
+  const monthsLeft = Math.max(1, (2027 - nowD.getFullYear()) * 12 + (5 - (nowD.getMonth() + 1))); const goalMo = Math.round(2400 / monthsLeft);
+  ok(gl.includes('$600 of $3,000') && gl.includes(`$${goalMo.toLocaleString('en-AU')} a month to reach it by May 2027`), 'a goal with a date shows the monthly amount needed ' + gl);
   await bp.click('.tab[data-tab=budget]'); await bp.waitForTimeout(600);
-  ok((await bp.locator('#b-top .row', { hasText: 'Saving for goals' }).textContent()).includes('400'), 'Budget sets aside the goal\'s monthly amount');
-  ok((await bp.locator('#b-safe .row', { hasText: 'Saving for goals' }).textContent()).includes('400'), 'and so does safe to spend');
+  ok((await bp.locator('#b-top .row', { hasText: 'Saving for goals' }).textContent()).includes(goalMo.toLocaleString('en-AU')), 'Budget sets aside the goal\'s monthly amount');
+  ok((await bp.locator('#b-safe .row', { hasText: 'Saving for goals' }).textContent()).includes(goalMo.toLocaleString('en-AU')), 'and so does safe to spend');
   ok(serrors.length === 0, 'no page errors with bills, safe to spend and goals ' + JSON.stringify(serrors));
   await sctx.close();
   }
@@ -723,6 +725,32 @@ const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!
     ok((await odb('months', '2026-10')).lumpy - oct.lumpy === 85, 'switching it to one-off moves its spending out of everyday');
     ok(oerrors.length === 0, 'no page errors with one-off categories ' + JSON.stringify(oerrors));
     await octx.close();
+  }
+  // Splitting a purchase 50/50 with the partner: half stays in your spending, half goes to their card
+  {
+    const xctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const xp = await xctx.newPage(); const xerrors = []; xp.on('pageerror', (e) => xerrors.push(e.message));
+    const xdb = (st, key) => xp.evaluate(async ([st, key]) => { const r = indexedDB.open('wealth-tracker'); const db = await new Promise((res) => { r.onsuccess = () => res(r.result); }); return new Promise((res) => { const q = db.transaction(st).objectStore(st).get(key); q.onsuccess = () => res(q.result); }); }, [st, key]);
+    await xp.goto(BASE); await xp.waitForTimeout(600); await xp.click('text=Load sample data'); await xp.waitForTimeout(800);
+    await xp.click('.tab[data-tab=spend]'); await xp.selectOption('#monthPick', '2026-10'); await xp.waitForTimeout(600);
+    const m0 = await xdb('months', '2026-10'); const sum = (d) => Object.values(d.spend || {}).reduce((a, v) => a + v, 0);
+    const row = xp.locator('#s-tx .tx').first(); const desc = await row.locator('.desc').textContent();
+    const amt = Math.abs(parseFloat((await row.locator('.num').textContent()).replace(/[^0-9.]/g, '')));
+    await row.locator('button:text-is("Split 50/50")').click(); await xp.waitForTimeout(600);
+    const m1 = await xdb('months', '2026-10');
+    ok(Math.abs((sum(m0) - sum(m1)) - amt / 2) < 0.02 && Math.abs((m1.shonnyCard - m0.shonnyCard) - amt / 2) < 0.02, `a split purchase puts half in your spending and half on the partner's card (${amt})`);
+    const r2 = xp.locator('#s-tx .tx', { hasText: desc }).first();
+    ok((await r2.textContent()).includes(`Split: $${(amt / 2).toFixed(2)} yours`), 'the button shows your half');
+    await r2.locator('button', { hasText: /^Mark (?!one-off)/ }).click(); await xp.waitForTimeout(600);
+    const t2 = (await xdb('tx', '2026-10')).find((t) => (t.merchant || t.desc) === desc);
+    ok(t2.partner === true && !t2.split && Math.abs((sum(m0) - sum(await xdb('months', '2026-10'))) - amt) < 0.02, 'marking it as theirs replaces the split');
+    await xp.locator('#s-tx .tx', { hasText: desc }).first().locator('button:text-is("Split 50/50")').click(); await xp.waitForTimeout(600);
+    const t3 = (await xdb('tx', '2026-10')).find((t) => (t.merchant || t.desc) === desc);
+    ok(t3.split === 0.5 && !t3.partner, 'splitting it replaces marking it as theirs');
+    await xp.locator('#s-tx .tx', { hasText: desc }).first().locator('button:has-text("Split:")').click(); await xp.waitForTimeout(600);
+    ok(Math.abs(sum(await xdb('months', '2026-10')) - sum(m0)) < 0.02, 'tapping it again makes it all yours');
+    ok(xerrors.length === 0, 'no page errors when splitting ' + JSON.stringify(xerrors));
+    await xctx.close();
   }
   await browser.close();
   console.log(failed ? `${failed} failed` : 'all passed');
