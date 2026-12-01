@@ -4,6 +4,9 @@ Each Android release on GitHub takes its notes from this file. Add changes under
 
 ## Unreleased
 
+### Added
+- Split 50/50: a third button on purchases in Spending, next to Mark one-off and Mark (partner)'s. Half the purchase stays in your spending and category totals, and half goes to your partner's card total. The button shows your half. Tap it again to make the purchase all yours, or tap Mark (partner)'s to make it all theirs. Split purchases show under your partner's filter too.
+
 ## 1.0.39 (22 Nov 2026)
 
 ### Added
